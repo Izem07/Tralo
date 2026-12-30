@@ -1,0 +1,8 @@
+// Base44 backend configuration for Tralo's encrypted cloud backup.
+// Only ciphertext is stored here; encryption and decryption happen in the browser.
+{
+  "name": "tralo",
+  "description": "End-to-end encrypted cloud backup storage for Tralo",
+  "visibility": "public",
+  "entitiesDir": "./entities"
+}

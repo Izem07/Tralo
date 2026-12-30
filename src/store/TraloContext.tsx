@@ -59,9 +59,28 @@ import {
 } from '../lib/db';
 import {
   backupHasEncryptedContent,
+  buildBackupFile,
   decodeBackupMedia,
   type TextImportEntry,
 } from '../lib/export';
+import {
+  beginGoogleSignIn,
+  clearSyncMeta,
+  downloadCloudSnapshot,
+  endSyncSession,
+  hasSyncTokenHint,
+  isSyncAuthError,
+  loadSyncAccount,
+  readSyncMeta,
+  recordSyncAccount,
+  removeStoredSyncTokens,
+  resetSyncClient,
+  syncErrorMessage,
+  uploadCloudSnapshot,
+  writeSyncMeta,
+  type SyncAccount,
+  type SyncMeta,
+} from '../lib/sync';
 import { CURRENT_SCHEMA_VERSION } from '../lib/migrations';
 import { createPasskey, verifyPasskey } from '../lib/passkey';
 import {
@@ -125,6 +144,8 @@ export interface ImportResult {
   error?: string;
 }
 
+export type SyncBusy = 'signin' | 'signout' | 'backup' | 'restore' | null;
+
 interface TraloContextValue {
   ready: boolean;
   initError: string | null;
@@ -182,6 +203,16 @@ interface TraloContextValue {
   clearAllData: () => Promise<void>;
   importBackup: (backup: BackupFile, mode: 'merge' | 'replace', passphrase?: string) => Promise<ImportResult>;
   importTextEntries: (items: TextImportEntry[]) => Promise<number>;
+  syncAccount: SyncAccount | null;
+  syncMeta: SyncMeta;
+  syncLoading: boolean;
+  syncBusy: SyncBusy;
+  syncError: string | null;
+  signInWithGoogle: () => Promise<void>;
+  signOutSync: () => Promise<void>;
+  uploadCloudBackup: () => Promise<ImportResult>;
+  restoreCloudBackup: (passphrase: string, mode: 'merge' | 'replace') => Promise<ImportResult>;
+  clearSyncError: () => void;
   showToast: (text: string, tone?: ToastMessage['tone']) => void;
   toast: ToastMessage | null;
   dismissToast: () => void;
@@ -252,6 +283,11 @@ export function TraloProvider({ children }: { children: ReactNode }) {
   const [settingsIntent, setSettingsIntent] = useState<'import' | null>(null);
   const [editorTarget, setEditorTarget] = useState<EditorTarget | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [syncAccount, setSyncAccount] = useState<SyncAccount | null>(null);
+  const [syncMeta, setSyncMeta] = useState<SyncMeta>(() => readSyncMeta());
+  const [syncLoading, setSyncLoading] = useState<boolean>(() => hasSyncTokenHint());
+  const [syncBusy, setSyncBusy] = useState<SyncBusy>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const todayKey = useTodayKey();
   const needsOnboarding = ready && !initError && settings.profile === null;
 
@@ -368,6 +404,71 @@ export function TraloProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [applyPlainState]);
+
+  /* ------------------------ cloud session --------------------------- */
+
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    const storedMeta = readSyncMeta();
+    setSyncMeta(storedMeta);
+
+    if (!hasSyncTokenHint()) {
+      setSyncAccount(null);
+      setSyncLoading(false);
+      return;
+    }
+
+    if (!online) {
+      setSyncAccount(
+        (prev) =>
+          prev ??
+          (storedMeta.accountEmail
+            ? { id: storedMeta.accountEmail, email: storedMeta.accountEmail, name: null }
+            : null),
+      );
+      setSyncLoading(false);
+      return;
+    }
+
+    let cameFromAuth = false;
+    try {
+      cameFromAuth = new URLSearchParams(window.location.search).has('access_token');
+    } catch {
+      // ignore malformed URLs
+    }
+
+    setSyncLoading(true);
+    void (async () => {
+      try {
+        const account = await loadSyncAccount();
+        if (cancelled) return;
+        if (account) {
+          setSyncAccount(account);
+          setSyncMeta(recordSyncAccount(account.email));
+          if (cameFromAuth) showToast(`Signed in as ${account.email}`, 'success');
+        } else {
+          setSyncAccount(null);
+          if (!hasSyncTokenHint()) setSyncMeta(clearSyncMeta());
+        }
+      } catch {
+        // Keep a cached email if possible; cloud actions remain disabled while offline.
+        setSyncAccount(
+          (prev) =>
+            prev ??
+            (storedMeta.accountEmail
+              ? { id: storedMeta.accountEmail, email: storedMeta.accountEmail, name: null }
+              : null),
+        );
+      } finally {
+        if (!cancelled) setSyncLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, online, showToast]);
 
   /* -------------------------- entry actions ------------------------- */
 
@@ -1146,6 +1247,164 @@ export function TraloProvider({ children }: { children: ReactNode }) {
     [showToast],
   );
 
+  /* ------------------------- cloud actions -------------------------- */
+
+  const clearSyncError = useCallback(() => setSyncError(null), []);
+
+  const markSyncAuthExpired = useCallback(() => {
+    setSyncAccount(null);
+    removeStoredSyncTokens();
+    resetSyncClient();
+    setSyncMeta((prev) => {
+      const next = { ...prev };
+      delete next.accountEmail;
+      return writeSyncMeta(next);
+    });
+  }, []);
+
+  const signInWithGoogle = useCallback(async () => {
+    if (!online) {
+      setSyncError('Connect to the internet to sign in with Google.');
+      return;
+    }
+    setSyncError(null);
+    setSyncBusy('signin');
+    try {
+      await beginGoogleSignIn();
+    } catch (error) {
+      setSyncBusy(null);
+      setSyncError(syncErrorMessage(error));
+    }
+  }, [online]);
+
+  const signOutSync = useCallback(async () => {
+    setSyncError(null);
+    setSyncBusy('signout');
+    try {
+      await endSyncSession();
+    } catch (error) {
+      removeStoredSyncTokens();
+      resetSyncClient();
+      setSyncError(syncErrorMessage(error));
+    } finally {
+      setSyncAccount(null);
+      setSyncMeta(clearSyncMeta());
+      setSyncBusy(null);
+      setSyncLoading(false);
+    }
+  }, []);
+
+  const uploadCloudBackup = useCallback(async (): Promise<ImportResult> => {
+    if (!syncAccount) {
+      const message = 'Sign in with Google first.';
+      setSyncError(message);
+      return { ok: false, error: message };
+    }
+    if (!online) {
+      const message = 'Connect to the internet to back up to the cloud.';
+      setSyncError(message);
+      return { ok: false, error: message };
+    }
+    const s = settingsRef.current;
+    if (!s.vault.enabled) {
+      const message = 'Turn on Vault encryption before uploading a cloud backup.';
+      setSyncError(message);
+      return { ok: false, error: message };
+    }
+    const key = getSessionVaultKey();
+    if (!key) {
+      const message = 'Unlock your vault before backing up.';
+      setSyncError(message);
+      return { ok: false, error: message };
+    }
+
+    setSyncBusy('backup');
+    setSyncError(null);
+    try {
+      const backup = await buildBackupFile({
+        settings: s,
+        entries: entriesRef.current,
+        trackers: trackersRef.current,
+        goals: goalsRef.current,
+        habits: habitsRef.current,
+        media: mediaRef.current,
+        vaultKey: key,
+      });
+      const manifest = await uploadCloudSnapshot(backup, key);
+      setSyncMeta(
+        writeSyncMeta({
+          ...readSyncMeta(),
+          accountEmail: syncAccount.email,
+          lastBackupAt: new Date().toISOString(),
+          lastBackupExportedAt: manifest.exportedAt,
+          snapshotId: manifest.snapshotId,
+          deviceName: manifest.deviceName,
+        }),
+      );
+      showToast('Encrypted backup uploaded', 'success');
+      return { ok: true };
+    } catch (error) {
+      if (isSyncAuthError(error)) markSyncAuthExpired();
+      const message = syncErrorMessage(error);
+      setSyncError(message);
+      return { ok: false, error: message };
+    } finally {
+      setSyncBusy(null);
+    }
+  }, [markSyncAuthExpired, online, showToast, syncAccount]);
+
+  const restoreCloudBackup = useCallback(
+    async (passphrase: string, mode: 'merge' | 'replace'): Promise<ImportResult> => {
+      if (!syncAccount) {
+        const message = 'Sign in with Google first.';
+        setSyncError(message);
+        return { ok: false, error: message };
+      }
+      if (!online) {
+        const message = 'Connect to the internet to restore from the cloud.';
+        setSyncError(message);
+        return { ok: false, error: message };
+      }
+      if (settingsRef.current.vault.enabled && !getSessionVaultKey()) {
+        const message = 'Unlock your vault before restoring a cloud backup.';
+        setSyncError(message);
+        return { ok: false, error: message };
+      }
+
+      setSyncBusy('restore');
+      setSyncError(null);
+      try {
+        const { backup, manifest } = await downloadCloudSnapshot(passphrase);
+        const result = await importBackup(backup, mode, passphrase);
+        if (!result.ok) {
+          const message = result.error ?? 'The cloud backup could not be restored.';
+          setSyncError(message);
+          return { ok: false, error: message };
+        }
+        setSyncMeta(
+          writeSyncMeta({
+            ...readSyncMeta(),
+            accountEmail: syncAccount.email,
+            lastRestoreAt: new Date().toISOString(),
+            lastBackupExportedAt: manifest.exportedAt,
+            snapshotId: manifest.snapshotId,
+            deviceName: manifest.deviceName,
+          }),
+        );
+        showToast(mode === 'replace' ? 'Cloud backup restored' : 'Cloud backup merged', 'success');
+        return { ok: true };
+      } catch (error) {
+        if (isSyncAuthError(error)) markSyncAuthExpired();
+        const message = syncErrorMessage(error);
+        setSyncError(message);
+        return { ok: false, error: message };
+      } finally {
+        setSyncBusy(null);
+      }
+    },
+    [importBackup, markSyncAuthExpired, online, showToast, syncAccount],
+  );
+
   const importTextEntries = useCallback(async (items: TextImportEntry[]): Promise<number> => {
     if (!items.length) return 0;
     const s = settingsRef.current;
@@ -1288,6 +1547,16 @@ export function TraloProvider({ children }: { children: ReactNode }) {
       clearAllData,
       importBackup,
       importTextEntries,
+      syncAccount,
+      syncMeta,
+      syncLoading,
+      syncBusy,
+      syncError,
+      signInWithGoogle,
+      signOutSync,
+      uploadCloudBackup,
+      restoreCloudBackup,
+      clearSyncError,
       showToast,
       toast,
       dismissToast,
@@ -1348,6 +1617,16 @@ export function TraloProvider({ children }: { children: ReactNode }) {
       clearAllData,
       importBackup,
       importTextEntries,
+      syncAccount,
+      syncMeta,
+      syncLoading,
+      syncBusy,
+      syncError,
+      signInWithGoogle,
+      signOutSync,
+      uploadCloudBackup,
+      restoreCloudBackup,
+      clearSyncError,
       showToast,
       toast,
       dismissToast,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ChevronDown,
+  Cloud,
   Download,
   FileJson,
   FileText,
@@ -8,15 +9,19 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  LogIn,
+  LogOut,
   Printer,
   ShieldCheck,
   Smartphone,
   Trash2,
   Upload,
   UserRound,
+  WifiOff,
 } from 'lucide-react';
 import { useTralo } from '../store/TraloContext';
 import { getSessionVaultKey } from '../lib/crypto';
+import { formatDateMedium, formatTime } from '../lib/dates';
 import {
   buildBackupFile,
   buildMarkdownExport,
@@ -25,6 +30,7 @@ import {
 } from '../lib/export';
 import { platformPasskeyAvailable } from '../lib/passkey';
 import { cn, downloadBlob } from '../lib/utils';
+import { CloudRestoreDialog } from './CloudRestoreDialog';
 import { ImportDialog } from './ImportDialog';
 import { useImportFlow } from './useImportFlow';
 import { Button, Field, Switch, inputClass } from './ui/Button';
@@ -128,6 +134,16 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
     updateProfile,
     clearAllData,
     settingsIntent,
+    online,
+    syncAccount,
+    syncMeta,
+    syncLoading,
+    syncBusy,
+    syncError,
+    signInWithGoogle,
+    signOutSync,
+    uploadCloudBackup,
+    clearSyncError,
     showToast,
   } = useTralo();
 
@@ -429,7 +445,9 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
 
   const [exportBusy, setExportBusy] = useState<ExportKind>(null);
   const [clearOpen, setClearOpen] = useState(false);
+  const [restoreOpen, setRestoreOpen] = useState(false);
   const importBoxRef = useRef<HTMLDivElement>(null);
+  const vaultSectionRef = useRef<HTMLElement | null>(null);
 
   const handleClearAll = async () => {
     try {
@@ -522,6 +540,8 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
     setPinBusy(false);
     setPasskeyError(null);
     setClearOpen(false);
+    setRestoreOpen(false);
+    clearSyncError();
     setNameError(null);
     resetImportFlow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -535,6 +555,32 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
   const inlineFormClass = 'animate-fade-in mt-3 space-y-3 rounded-xl border border-line bg-canvas p-3';
   const vaultBusyLabel =
     vaultForm === 'enable' ? 'Encrypting…' : vaultForm === 'change' ? 'Re-encrypting…' : 'Decrypting…';
+
+  const openVaultSetup = () => {
+    if (vaultBusy || vaultOn) return;
+    clearVaultFields();
+    setVaultForm('enable');
+    window.setTimeout(() => {
+      vaultSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 40);
+  };
+
+  const syncStatusLabel = (() => {
+    const backupAt = syncMeta.lastBackupAt ? new Date(syncMeta.lastBackupAt) : null;
+    const restoreAt = syncMeta.lastRestoreAt ? new Date(syncMeta.lastRestoreAt) : null;
+    const backupTime = backupAt && !Number.isNaN(backupAt.getTime()) ? backupAt.getTime() : -1;
+    const restoreTime = restoreAt && !Number.isNaN(restoreAt.getTime()) ? restoreAt.getTime() : -1;
+    if (backupTime >= 0 || restoreTime >= 0) {
+      const latest = backupTime >= restoreTime ? backupAt! : restoreAt!;
+      const label = backupTime >= restoreTime ? 'Last backup' : 'Last restored';
+      return `${label} · ${formatDateMedium(latest)} · ${formatTime(latest)}`;
+    }
+    const exportedAt = syncMeta.lastBackupExportedAt ? new Date(syncMeta.lastBackupExportedAt) : null;
+    if (exportedAt && !Number.isNaN(exportedAt.getTime())) {
+      return `Cloud backup · ${formatDateMedium(exportedAt)} · ${formatTime(exportedAt)}`;
+    }
+    return 'No cloud backup yet';
+  })();
 
   return (
     <>
@@ -578,6 +624,177 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
                 </Button>
               </div>
             </form>
+          </section>
+
+          {/* ------------------------ Cloud sync --------------------- */}
+          <section aria-labelledby="settings-sync" className="border-t border-line py-6">
+            <div className="flex items-center gap-2">
+              <Cloud size={16} strokeWidth={1.5} className="text-muted" aria-hidden="true" />
+              <h3 id="settings-sync" className="text-sm font-semibold tracking-[-0.01em] text-ink">
+                Cloud sync
+              </h3>
+            </div>
+            <p className="mt-1.5 text-xs leading-5 text-muted">
+              Back up your encrypted journal with Google and restore it on another device. Your Vault passphrase
+              seals every backup before it leaves this device; Base44 only stores ciphertext and never sees your
+              passphrase.
+            </p>
+
+            <div className="mt-4">
+              {syncLoading ? (
+                <p role="status" className="flex items-center gap-2 text-xs leading-5 text-muted">
+                  <Loader2 size={14} strokeWidth={1.5} className="animate-spin" aria-hidden="true" />
+                  Checking cloud session…
+                </p>
+              ) : syncAccount ? (
+                <div>
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-y border-line py-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium leading-5 text-ink">Signed in with Google</p>
+                      <p className="mt-0.5 truncate font-mono text-[11px] leading-5 text-muted">
+                        {syncAccount.email}
+                      </p>
+                      <p className="mt-0.5 font-mono text-[10px] uppercase tracking-[0.06em] text-subtle">
+                        {syncStatusLabel}
+                      </p>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      type="button"
+                      onClick={() => void signOutSync()}
+                      disabled={syncBusy !== null}
+                      className="shrink-0 text-muted hover:text-ink"
+                    >
+                      {syncBusy === 'signout' ? (
+                        <Loader2 size={14} strokeWidth={1.5} className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        <LogOut size={14} strokeWidth={1.5} aria-hidden="true" />
+                      )}
+                      Sign out
+                    </Button>
+                  </div>
+
+                  {!vaultOn ? (
+                    <div className="mt-3 rounded-xl border border-line bg-canvas p-3">
+                      <p className="text-sm font-medium leading-5 text-ink">Vault encryption is required to upload</p>
+                      <p className="mt-1 text-xs leading-5 text-muted">
+                        Turn on Vault encryption so Tralo can seal your backup before uploading it. If you already
+                        backed up from another device, you can restore that encrypted backup now.
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button variant="secondary" size="sm" type="button" onClick={openVaultSetup}>
+                          <KeyRound size={14} strokeWidth={1.5} aria-hidden="true" />
+                          Set up vault encryption
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          type="button"
+                          onClick={() => {
+                            clearSyncError();
+                            setRestoreOpen(true);
+                          }}
+                          disabled={!online || syncBusy !== null || syncLoading}
+                        >
+                          <Download size={14} strokeWidth={1.5} aria-hidden="true" />
+                          Restore from cloud
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          type="button"
+                          onClick={() => void uploadCloudBackup()}
+                          disabled={!online || syncBusy !== null || syncLoading}
+                        >
+                          {syncBusy === 'backup' ? (
+                            <Loader2 size={14} strokeWidth={1.5} className="animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Upload size={14} strokeWidth={1.5} aria-hidden="true" />
+                          )}
+                          {syncBusy === 'backup' ? 'Backing up…' : 'Back up now'}
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          type="button"
+                          onClick={() => {
+                            clearSyncError();
+                            setRestoreOpen(true);
+                          }}
+                          disabled={!online || syncBusy !== null || syncLoading}
+                        >
+                          <Download size={14} strokeWidth={1.5} aria-hidden="true" />
+                          Restore from cloud
+                        </Button>
+                      </div>
+                      <p className="mt-2 text-[11px] leading-5 text-subtle">
+                        The backup includes your profile, entries, media, trackers, goals, habits and settings. Use
+                        the same Google account and Vault passphrase on your other device to restore it.
+                      </p>
+                    </>
+                  )}
+
+                  {!online ? (
+                    <p className="mt-3 flex items-start gap-2 text-xs leading-5 text-muted">
+                      <WifiOff size={14} strokeWidth={1.5} className="mt-0.5 shrink-0" aria-hidden="true" />
+                      You&apos;re offline. Cloud backup and restore will be available when you reconnect.
+                    </p>
+                  ) : null}
+                </div>
+              ) : (
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-y border-line py-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium leading-5 text-ink">Google account</p>
+                      <p className="mt-0.5 text-xs leading-5 text-muted">
+                        Not signed in. Your journal stays local until you choose to upload an encrypted backup.
+                      </p>
+                    </div>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      type="button"
+                      onClick={() => void signInWithGoogle()}
+                      disabled={!online || syncBusy !== null || syncLoading}
+                      className="shrink-0"
+                    >
+                      {syncBusy === 'signin' ? (
+                        <Loader2 size={14} strokeWidth={1.5} className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        <LogIn size={14} strokeWidth={1.5} aria-hidden="true" />
+                      )}
+                      {syncBusy === 'signin' ? 'Opening Google…' : 'Sign in with Google'}
+                    </Button>
+                  </div>
+                  {!online ? (
+                    <p className="mt-3 flex items-start gap-2 text-xs leading-5 text-muted">
+                      <WifiOff size={14} strokeWidth={1.5} className="mt-0.5 shrink-0" aria-hidden="true" />
+                      You&apos;re offline. Sign in to Google when you reconnect to enable cloud sync.
+                    </p>
+                  ) : null}
+                  {!vaultOn ? (
+                    <p className="mt-2 text-[11px] leading-5 text-subtle">
+                      You&apos;ll need Vault encryption turned on before your first cloud backup.
+                    </p>
+                  ) : null}
+                </div>
+              )}
+
+              {syncError ? (
+                <p
+                  role="alert"
+                  className="mt-3 rounded-lg border border-danger/25 bg-danger/10 px-3 py-2 text-xs leading-5 text-danger"
+                >
+                  {syncError}
+                </p>
+              ) : null}
+            </div>
           </section>
 
           {/* ---------------------- Backup & import ------------------ */}
@@ -744,7 +961,7 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
           </section>
 
           {/* ------------------------- Vault ------------------------- */}
-          <section aria-labelledby="settings-vault" className="border-t border-line py-6">
+          <section ref={vaultSectionRef} aria-labelledby="settings-vault" className="border-t border-line py-6">
             <div className="flex items-center gap-2">
               <ShieldCheck size={16} strokeWidth={1.5} className="text-muted" aria-hidden="true" />
               <h3 id="settings-vault" className="text-sm font-semibold tracking-[-0.01em] text-ink">
@@ -1162,6 +1379,18 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
         pending={pendingImport}
         onClose={closeImport}
         onImported={() => void handleImported()}
+      />
+      <CloudRestoreDialog
+        open={restoreOpen}
+        onClose={() => setRestoreOpen(false)}
+        onRestored={() => {
+          setRestoreOpen(false);
+          setVaultForm(null);
+          clearVaultFields();
+          setPinForm(null);
+          clearPinFields();
+          setPasskeyError(null);
+        }}
       />
       <ConfirmDialog
         open={clearOpen}

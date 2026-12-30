@@ -10,6 +10,9 @@ dist-ssr
 *.log
 npm-debug.log*
 
+# Base44 local link (per-checkout)
+.app.jsonc
+
 # editor / OS
 .DS_Store
 Thumbs.db

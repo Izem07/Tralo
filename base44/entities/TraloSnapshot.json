@@ -1,0 +1,73 @@
+{
+  "name": "TraloSnapshot",
+  "type": "object",
+  "title": "Tralo cloud snapshot",
+  "description": "Manifest for one end-to-end encrypted Tralo cloud backup. The sealed backup lives in Base44 private file storage and is referenced by fileUri.",
+  "properties": {
+    "snapshotId": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 80,
+      "description": "Random identifier for this snapshot."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Cloud snapshot format version."
+    },
+    "exportedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Timestamp of the backup sealed inside the file."
+    },
+    "deviceName": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "Human-readable label of the device that uploaded the snapshot."
+    },
+    "vaultSalt": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128,
+      "description": "Vault PBKDF2 salt needed to derive the key on another device."
+    },
+    "vaultIterations": {
+      "type": "integer",
+      "minimum": 1000,
+      "description": "Vault PBKDF2 iteration count."
+    },
+    "fileUri": {
+      "type": "string",
+      "minLength": 8,
+      "description": "Base44 private storage URI for the sealed backup file. Never a signed URL."
+    },
+    "sizeBytes": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Size of the sealed backup file in bytes."
+    },
+    "sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "description": "SHA-256 hex digest of the sealed backup file for integrity checks."
+    }
+  },
+  "required": [
+    "snapshotId",
+    "version",
+    "exportedAt",
+    "deviceName",
+    "vaultSalt",
+    "vaultIterations",
+    "fileUri",
+    "sizeBytes",
+    "sha256"
+  ],
+  "rls": {
+    "create": { "created_by_id": "{{user.id}}" },
+    "read": { "created_by_id": "{{user.id}}" },
+    "update": { "created_by_id": "{{user.id}}" },
+    "delete": { "created_by_id": "{{user.id}}" }
+  }
+}
