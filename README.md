@@ -2,18 +2,20 @@
 
 A private, local-first, iOS-first Progressive Web App for journaling, recovery tracking, goals, and daily habits. No account, no server, no tracking — everything lives in the browser's IndexedDB on your device and the app works fully offline once loaded.
 
+Live at **[https://izem07.github.io/Tralo/](https://izem07.github.io/Tralo/)** — deployed automatically from `main` via GitHub Actions.
+
 ## Run it
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173 (no service worker in dev)
+npm run dev        # http://localhost:5173/Tralo/ (no service worker in dev)
 ```
 
 Production build with the offline service worker:
 
 ```bash
 npm run build
-npm run preview    # http://localhost:4173
+npm run preview    # http://localhost:4173/Tralo/
 ```
 
 Other scripts:
@@ -21,7 +23,7 @@ Other scripts:
 | Script | What it does |
 | --- | --- |
 | `npm run typecheck` | TypeScript project build, no emit |
-| `npm run e2e` | Builds, serves `dist/` on `http://localhost:4183`, and runs the end-to-end checks in system Chrome/Chromium |
+| `npm run e2e` | Builds, serves `dist/` on `http://localhost:4183/Tralo/`, and runs the end-to-end checks in system Chrome/Chromium |
 | `npm run icons` | Regenerates PWA icons and `public/favicon.svg` from scratch (zero dependencies) |
 
 `npm run e2e` covers fresh-origin onboarding and empty states, Look Back priority and Shuffle, profile editing, backup export, Clear All Data, restore from the onboarding importer, encrypted-vault backup and unlock, and Markdown import. Set `E2E_SKIP_BUILD=1` to reuse the existing `dist/`, `E2E_SCREENSHOTS=<dir>` to save screenshots, or `E2E_PORT` to change the preview port. It uses the locally installed Chrome/Chromium (override with `CHROME_PATH`).
@@ -30,11 +32,11 @@ The service worker is only registered in the production build, and it precaches 
 
 ### Install on iPhone
 
-1. Host the `dist/` folder over HTTPS (or open the production preview on your phone via an HTTPS tunnel for testing).
+1. Open [https://izem07.github.io/Tralo/](https://izem07.github.io/Tralo/) on your iPhone (or host the `dist/` folder over HTTPS with the same `/Tralo/` base path).
 2. In Safari, tap **Share → Add to Home Screen**.
 3. Tralo launches standalone with `viewport-fit=cover`, safe-area padding, and `apple-touch-icon`.
 
-Service workers, Web Crypto, and passkeys require a secure context: HTTPS, or `localhost` during development. Passkeys also need a real hostname, so use `http://localhost:4173` rather than `http://127.0.0.1:4173` when trying passkey unlock locally. Data is stored per origin, so use **Settings → Backup & import** to move a journal between `localhost` and a deployed domain.
+Service workers, Web Crypto, and passkeys require a secure context: HTTPS, or `localhost` during development. Passkeys also need a real hostname, so use `http://localhost:4173/Tralo/` rather than `http://127.0.0.1:4173/Tralo/` when trying passkey unlock locally. Data is stored per origin, so use **Settings → Backup & import** to move a journal between `localhost` and a deployed domain.
 
 ## First run
 

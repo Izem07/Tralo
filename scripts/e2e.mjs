@@ -12,7 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const root = process.cwd();
 const port = Number(process.env.E2E_PORT ?? 4183);
-const baseURL = `http://localhost:${port}`;
+const baseURL = `http://localhost:${port}/Tralo/`;
 const shotsDir = process.env.E2E_SCREENSHOTS ? join(root, process.env.E2E_SCREENSHOTS) : null;
 
 const consoleErrors = [];
@@ -718,7 +718,7 @@ async function main() {
   const preview = startPreviewServer();
   let browser;
   try {
-    const ready = await waitForPath(`${baseURL}/`);
+    const ready = await waitForPath(baseURL);
     if (!ready) throw new Error(`Preview server did not start on ${baseURL}: ${preview.getStderr()}`);
 
     const executablePath = findChromeExecutable();
