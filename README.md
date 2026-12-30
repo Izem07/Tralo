@@ -52,7 +52,7 @@ Every tab has a left-aligned empty state with a clear primary action (`Write Fir
 
 Cloud sync uses **Base44** storage with **Google sign-in**. It uploads a single sealed snapshot and downloads it on another device — it is an encrypted backup/sync, not per-record realtime sync.
 
-1. On the first device, open **Settings → Cloud sync → Sign in with Google**. Base44's Google OAuth flow redirects back to `/Tralo/`; the access token is saved and immediately stripped from the URL.
+1. On the first device, open **Settings → Cloud sync → Sign in with Google**. Base44 only accepts OAuth redirect URLs on its own app domain, so the flow returns to the tiny Base44-hosted bridge (`https://tralo-travel-track.base44.app/`) and the bridge forwards the token back to `/Tralo/`. The access token is saved and immediately stripped from the URL.
 2. Turn on **Vault encryption** if it is not already on (cloud sync requires it), then tap **Back up now**. Tralo builds the full JSON backup, encrypts the entire backup JSON with your Vault key (AES-GCM 256), uploads the ciphertext to Base44 private file storage, and writes a small manifest to the `TraloSnapshot` entity.
 3. On another device, finish onboarding (`Start Fresh` is fine), open **Settings → Cloud sync → Sign in with Google**, tap **Restore from cloud**, and enter the **Vault passphrase used when the backup was uploaded**. Choose **Merge with this device** or **Replace everything**. Decryption happens locally before anything is written; a wrong passphrase leaves local data untouched.
 
@@ -60,12 +60,19 @@ Notes:
 
 - Both devices must sign in with the same Google account and use the same Vault passphrase to read the snapshot. If you change the Vault passphrase, upload a new backup so the cloud copy is re-sealed under the new key.
 - **Clear All Data** wipes IndexedDB, localStorage (including the Base44 token and sync metadata), and sessionStorage on that device, but it does **not** delete the cloud backup. Sign out clears the local session; the cloud snapshot stays until you overwrite it.
-- The Base44 App ID is public and defaults to `6b3491144fe56bf9b36bee23` in `src/lib/sync.ts`. Override it at build time with `VITE_BASE44_APP_ID` if you use your own Base44 app.
+- The Base44 App ID is public and defaults to `6b3491144fe56bf9b36bee23` in `src/lib/sync.ts`. Override it at build time with `VITE_BASE44_APP_ID` if you use your own Base44 app. The auth bridge URL defaults to `https://tralo-travel-track.base44.app/` and can be overridden with `VITE_BASE44_AUTH_BRIDGE_URL` (the bridge only forwards tokens to `https://izem07.github.io` or localhost development origins).
 - Backend schema lives in [`base44/config.jsonc`](base44/config.jsonc) and [`base44/entities/TraloSnapshot.json`](base44/entities/TraloSnapshot.json), with row-level security limited to the signed-in owner (`created_by_id`). To deploy schema changes:
 
 ```bash
 npx --yes base44@latest link --app-id 6b3491144fe56bf9b36bee23
 npx --yes base44@latest entities push -y
+```
+
+- Keep the Base44 app published: its Base44-hosted site (`https://tralo-travel-track.base44.app`) serves the OAuth bridge and its domain is the one Base44 accepts as an OAuth redirect. The bridge is the static page in [`base44/bridge/index.html`](base44/bridge/index.html), published as the app's Base44-hosted site (`dist` deploy). Republish it after editing:
+
+```bash
+tar -czf /tmp/tralo-bridge.tar.gz -C base44/bridge index.html
+npx --yes base44@latest api fetch POST /api/apps/{app_id}/deploy-dist --form file=@/tmp/tralo-bridge.tar.gz
 ```
 
 - Base44 private files cannot be deleted by client apps in this setup, so older unreferenced ciphertext files may remain in the app's private storage after repeated uploads. Only the newest manifest is referenced.
@@ -124,6 +131,7 @@ src/
 base44/
   config.jsonc            Base44 project config
   entities/TraloSnapshot.json  Owner-only RLS manifest schema for cloud backups
+  bridge/index.html       Base44-hosted OAuth relay back to the GitHub Pages app
 scripts/
   generate-icons.mjs      Zero-dependency PNG icon + favicon generator
   e2e.mjs                 Playwright E2E checks against the production preview

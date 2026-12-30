@@ -8,6 +8,7 @@ import { uid } from './utils';
 type SyncClient = ReturnType<typeof createClient>;
 
 const DEFAULT_BASE44_APP_ID = '6b3491144fe56bf9b36bee23';
+const DEFAULT_AUTH_BRIDGE_URL = 'https://tralo-travel-track.base44.app/';
 const BASE44_SERVER_URL = 'https://base44.app';
 const SYNC_META_KEY = 'tralo_sync_meta_v1';
 const TOKEN_STORAGE_KEY = 'base44_access_token';
@@ -16,6 +17,15 @@ const SNAPSHOT_VERSION = 1;
 
 export const BASE44_APP_ID =
   (import.meta.env.VITE_BASE44_APP_ID as string | undefined)?.trim() || DEFAULT_BASE44_APP_ID;
+
+/**
+ * Base44's OAuth callback only accepts redirect URLs on the app's own Base44 domain, so the
+ * Google flow lands on this tiny static bridge (deployed from base44/bridge) and it forwards the
+ * token to the Tralo origin that started sign-in.
+ */
+export const BASE44_AUTH_BRIDGE_URL =
+  (import.meta.env.VITE_BASE44_AUTH_BRIDGE_URL as string | undefined)?.trim() ||
+  DEFAULT_AUTH_BRIDGE_URL;
 
 export interface SyncAccount {
   id: string;
@@ -200,6 +210,13 @@ function returnUrl(): string {
   return `${window.location.origin}${window.location.pathname}`;
 }
 
+/** The Base44-hosted bridge URL carrying the Tralo origin to return to after OAuth. */
+export function authBridgeUrl(): string {
+  const bridge = new URL(BASE44_AUTH_BRIDGE_URL, window.location.origin);
+  bridge.searchParams.set('return_to', returnUrl());
+  return bridge.toString();
+}
+
 export function getSyncErrorStatus(error: unknown): number | null {
   if (!error || typeof error !== 'object') return null;
   const candidate = error as { status?: unknown; response?: { status?: unknown } };
@@ -266,7 +283,7 @@ export async function loadSyncAccount(): Promise<SyncAccount | null> {
 /** Starts the Base44 Google OAuth redirect. The browser leaves the page. */
 export async function beginGoogleSignIn(): Promise<void> {
   const client = await getSyncClient();
-  client.auth.loginWithProvider('google', returnUrl());
+  client.auth.loginWithProvider('google', authBridgeUrl());
 }
 
 /**

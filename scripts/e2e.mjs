@@ -673,12 +673,15 @@ async function scenarioSecurity(browser) {
 
 const BASE44_APP_ID = '6b3491144fe56bf9b36bee23';
 const E2E_CLOUD_TOKEN = 'e2e-google-token';
+const E2E_BRIDGE_ORIGIN = 'https://tralo-travel-track.base44.app';
+const bridgeHtmlPath = join(root, 'base44', 'bridge', 'index.html');
 
 function createCloudBackend() {
   return {
     records: [],
     files: new Map(),
     uploads: [],
+    bridgeVisits: 0,
     nextId: 1,
     unexpected: [],
   };
@@ -718,10 +721,26 @@ async function installBase44Mock(context, backend) {
       if (url.searchParams.get('app_id') !== BASE44_APP_ID) {
         backend.unexpected.push(`login app_id was ${url.searchParams.get('app_id')}`);
       }
-      if (url.searchParams.get('from_url') !== baseURL) {
-        backend.unexpected.push(`login from_url was ${url.searchParams.get('from_url')}`);
+      const fromUrl = url.searchParams.get('from_url') || '';
+      let bridgeUrl = null;
+      try {
+        bridgeUrl = new URL(fromUrl);
+      } catch {
+        backend.unexpected.push(`login from_url was ${fromUrl}`);
       }
-      await redirectBack(`${baseURL}?access_token=${E2E_CLOUD_TOKEN}`, 'Signing in');
+      if (bridgeUrl) {
+        if (bridgeUrl.origin !== E2E_BRIDGE_ORIGIN || bridgeUrl.pathname !== '/') {
+          backend.unexpected.push(`login from_url was ${fromUrl}`);
+        }
+        if (bridgeUrl.searchParams.get('return_to') !== baseURL) {
+          backend.unexpected.push(`login return_to was ${bridgeUrl.searchParams.get('return_to')}`);
+        }
+      }
+      // Base44's callback only redirects to its own app domain, appending the token there.
+      const bridgeCallback = bridgeUrl || new URL(E2E_BRIDGE_ORIGIN);
+      bridgeCallback.searchParams.set('access_token', E2E_CLOUD_TOKEN);
+      bridgeCallback.searchParams.set('is_new_user', 'false');
+      await redirectBack(bridgeCallback.toString(), 'Signing in');
       return;
     }
 
@@ -871,6 +890,15 @@ async function installBase44Mock(context, backend) {
     });
   });
 
+  await context.route(`${E2E_BRIDGE_ORIGIN}/**`, async (route) => {
+    backend.bridgeVisits += 1;
+    await route.fulfill({
+      status: 200,
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+      body: readFileSync(bridgeHtmlPath, 'utf8'),
+    });
+  });
+
   await context.route('https://media.base44.com/**', async (route) => {
     const url = new URL(route.request().url());
     const uri = url.searchParams.get('uri') || '';
@@ -982,6 +1010,7 @@ async function scenarioCloudSync(browser) {
     assert(!storedSession.url.includes('access_token'), 'OAuth access token should be stripped from the URL.');
     assert(storedSession.token === E2E_CLOUD_TOKEN, 'Access token should be stored in localStorage.');
     assert(storedSession.legacy === E2E_CLOUD_TOKEN, 'Legacy token key should be stored by the SDK.');
+    assert(backend.bridgeVisits > 0, 'Sign-in should pass through the Base44-hosted auth bridge.');
     const sessionMeta = storedSession.meta ? JSON.parse(storedSession.meta) : null;
     assert(sessionMeta?.accountEmail === 'alex@gmail.com', 'Sync metadata should remember the signed-in account.');
 
