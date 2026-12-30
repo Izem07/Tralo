@@ -1,4 +1,4 @@
-# Tralo v1
+# <img src="public/icons/icon-192.png" width="44" height="44" alt="Tralo app icon" /> Tralo v1
 
 A private, local-first, iOS-first Progressive Web App for journaling, recovery tracking, goals, and daily habits. No account, no server, no tracking — everything lives in the browser's IndexedDB on your device and the app works fully offline once loaded.
 
