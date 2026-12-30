@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0F1115" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="Tralo is a private, local-first journal for recovery, goals and daily habits. Works fully offline." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Tralo" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <title>Tralo — Private Journal &amp; Recovery</title>
+    <style>
+      /* First paint: shown before any script or stylesheet loads, replaced by React. */
+      html,
+      body {
+        margin: 0;
+        background-color: #0f1115;
+        color: #f4f4f5;
+      }
+      #boot-splash {
+        box-sizing: border-box;
+        min-height: 100vh;
+        min-height: 100dvh;
+        background-color: #0f1115;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #boot-splash .boot-bar {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        max-width: 768px;
+        margin: 0 auto;
+        padding: 20px 16px 0;
+      }
+      #boot-splash .boot-mark {
+        font-size: 20px;
+        font-weight: 700;
+        line-height: 28px;
+        letter-spacing: -0.02em;
+      }
+      #boot-splash .boot-status {
+        padding-top: 6px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10px;
+        line-height: 14px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #6b7280;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div id="boot-splash" role="status" aria-label="Opening Tralo">
+        <div class="boot-bar">
+          <span class="boot-mark">Tralo</span>
+          <span class="boot-status">Opening vault</span>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
