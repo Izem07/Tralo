@@ -721,6 +721,10 @@ async function installBase44Mock(context, backend) {
       if (url.searchParams.get('app_id') !== BASE44_APP_ID) {
         backend.unexpected.push(`login app_id was ${url.searchParams.get('app_id')}`);
       }
+      const referer = request.headers()['referer'];
+      if (referer) {
+        backend.unexpected.push(`login leaked referer ${referer}`);
+      }
       const fromUrl = url.searchParams.get('from_url') || '';
       let bridgeUrl = null;
       try {

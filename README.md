@@ -61,6 +61,7 @@ Notes:
 - Both devices must sign in with the same Google account and use the same Vault passphrase to read the snapshot. If you change the Vault passphrase, upload a new backup so the cloud copy is re-sealed under the new key.
 - **Clear All Data** wipes IndexedDB, localStorage (including the Base44 token and sync metadata), and sessionStorage on that device, but it does **not** delete the cloud backup. Sign out clears the local session; the cloud snapshot stays until you overwrite it.
 - The Base44 App ID is public and defaults to `6b3491144fe56bf9b36bee23` in `src/lib/sync.ts`. Override it at build time with `VITE_BASE44_APP_ID` if you use your own Base44 app. The auth bridge URL defaults to `https://tralo-travel-track.base44.app/` and can be overridden with `VITE_BASE44_AUTH_BRIDGE_URL` (the bridge only forwards tokens to `https://izem07.github.io` or localhost development origins).
+- Base44's OAuth callback validates both the initiating domain and the return URL. Tralo opens Base44's login page with no `Referer` (`<meta name="referrer" content="no-referrer">` in `index.html`) and returns through the Base44-hosted bridge; removing either causes Google sign-in to fail with `Domain is not valid`.
 - Backend schema lives in [`base44/config.jsonc`](base44/config.jsonc) and [`base44/entities/TraloSnapshot.json`](base44/entities/TraloSnapshot.json), with row-level security limited to the signed-in owner (`created_by_id`). To deploy schema changes:
 
 ```bash
